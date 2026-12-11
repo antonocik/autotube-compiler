@@ -1,0 +1,33 @@
+[package]
+name = "ytc"
+version = "1.0.0"
+edition = "2021"
+description = "AutoTube Compiler - unified 5-pass YouTube content pipeline in Rust"
+license = "MIT"
+
+[lib]
+name = "ytc"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ytc"
+path = "src/main.rs"
+
+[[bin]]
+name = "ytc-server"
+path = "src/bin/server.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive"] }
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+chrono = { version = "0.4", features = ["serde"] }
+regex = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+axum = "0.7"
+dotenvy = "0.15"

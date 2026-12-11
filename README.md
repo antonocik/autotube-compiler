@@ -160,6 +160,21 @@ Buka **http://localhost:8000** untuk:
 | `POST` | `/api/publish/{slug}` | Publish ke Postiz |
 | `GET` | `/api/health` | Health check |
 
+## Rust Edition
+
+Versi Rust lengkap tersedia di folder [`rust/`](rust/) — CLI (`ytc`) + web server (`ytc-server`),
+tanpa dependensi Python/FastAPI. Semua 5 pass + remix YouTube diport ke Rust.
+
+```bash
+cd rust
+cargo build --release
+./target/release/ytc build "Topik Video" --format shorts --lang id --publish
+./target/release/ytc remix "https://youtube.com/watch?v=VIDEO_ID" --publish
+./target/release/ytc-server   # dashboard di http://localhost:8000
+```
+
+Detail: [`rust/README.md`](rust/README.md)
+
 ## Arsitektur 5-Pass Deterministik
 
 Setiap pass berjalan berurutan dan menyimpan artefak sebelum pass berikutnya dimulai. Jika pass gagal, pipeline menghentikan eksekusi dan log error ditulis. Agent skills dipanggil via `npx skills invoke` dengan fallback terstruktur jika tidak tersedia, sehingga pipeline tetap dapat berjalan tanpa koneksi internet untuk sebagian besar pass.
