@@ -1,5 +1,9 @@
 # AutoTube Compiler (ytc)
 
+**Demo interaktif (GitHub Pages):** https://antonocik.github.io/autotube-compiler/
+
+> Halaman demo di GitHub Pages adalah versi statis (simulasi 5 pass). Pipeline asli berjalan lokal dengan Python + FastAPI seperti dijelaskan di bawah.
+
 **AutoTube Compiler** adalah orchestrator CLI + Web yang menyatukan 5 repositori menjadi satu pipeline produksi konten YouTube otomatis — dari riset tren 30 hari terakhir hingga render MP4 dan penjadwalan posting via Postiz.
 
 ```

@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AutoTube Compiler (ytc) — Automated YouTube Production Pipeline</title>
+<meta name="description" content="CLI & Web orchestrator yang menggabungkan riset tren, copywriting, humanizer, HyperFrames, dan Postiz menjadi satu pipeline produksi YouTube otomatis.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="glow glow-1"></div>
+<div class="glow glow-2"></div>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="#top">
+      <span class="brand-mark">ytc</span>
+      <span class="brand-name">AutoTube Compiler</span>
+    </a>
+    <nav>
+      <a href="#pipeline">Pipeline</a>
+      <a href="#demo">Demo</a>
+      <a href="#install">Instalasi</a>
+      <a href="#api">API</a>
+      <a class="nav-cta" href="https://github.com/antonocik/autotube-compiler" target="_blank" rel="noopener">GitHub ↗</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero wrap">
+    <div class="hero-copy">
+      <div class="eyebrow">CLI + WEB ORCHESTRATOR · v1.0.0</div>
+      <h1>Dari tren viral menjadi <span>video YouTube</span>, dalam satu perintah.</h1>
+      <p class="lead">Lima agent skill digabung menjadi pipeline produksi konten yang deterministik: riset 30 hari, strategi &amp; copywriting, naturalisasi naskah, render MP4, lalu jadwalkan posting lewat Postiz.</p>
+      <div class="hero-actions">
+        <a href="#demo" class="btn btn-primary">Coba Demo Interaktif</a>
+        <a href="#install" class="btn btn-ghost">Lihat Instalasi</a>
+      </div>
+      <div class="cmd-line">
+        <span class="prompt">$</span>
+        <code>python ytc.py <em>"Topik Video"</em> --format shorts --lang id --publish</code>
+        <button class="copy-btn" title="Salin perintah" onclick="copyCmd(this)">Salin</button>
+      </div>
+      <p class="note">Halaman ini adalah <strong>demo statis</strong>. Pipeline asli berjalan lokal — GitHub Pages tidak menjalankan Python/FastAPI.</p>
+    </div>
+
+    <div class="hero-card">
+      <div class="window-bar"><span></span><span></span><span></span><small>ytc — build monitor</small></div>
+      <div class="window-body">
+        <div class="term-line ok">✔ Pass 1 &nbsp; Research &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 3 sinyal ditemukan</div>
+        <div class="term-line ok">✔ Pass 2 &nbsp; Strategy &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 5 scene + hook 3 detik</div>
+        <div class="term-line ok">✔ Pass 3 &nbsp; Humanizer &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 26 pola AI diperiksa</div>
+        <div class="term-line ok">✔ Pass 4 &nbsp; HyperFrames &nbsp;&nbsp;&nbsp; index.html → output.mp4</div>
+        <div class="term-line ok">✔ Pass 5 &nbsp; Postiz API &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; scheduled ✓</div>
+        <div class="term-line dim">────────────────────────────────────</div>
+        <div class="term-line strong">COMPILATION COMPLETE · 7 artefak</div>
+        <div class="artifacts">
+          <span>01_research.json</span><span>02_ir_storyboard.json</span>
+          <span>03_optimized_ir.json</span><span>voiceover.mp3</span>
+          <span>index.html</span><span>output.mp4</span><span>manifest.json</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="pipeline" class="section wrap">
+    <div class="section-head">
+      <div class="kicker">ARSITEKTUR</div>
+      <h2>Lima pass, berurutan, deterministik</h2>
+      <p>Setiap pass menyimpan artefak ke <code>./build/&lt;slug-topik&gt;/</code> sebelum pass berikutnya berjalan.</p>
+    </div>
+    <div class="pipeline">
+      <article class="step">
+        <div class="step-num">01</div>
+        <div class="step-src">mvanhorn/last30days-skill</div>
+        <h3>Riset Tren</h3>
+        <p>Sinyal diskusi viral 30 hari terakhir dari Reddit, X, YouTube, TikTok, dan HN dalam format JSON (<code>--emit=json</code>).</p>
+        <div class="step-out">→ 01_research.json</div>
+      </article>
+      <article class="step">
+        <div class="step-num">02</div>
+        <div class="step-src">coreyhaines31/marketingskills</div>
+        <h3>Strategi &amp; Copywriting</h3>
+        <p>Judul CTR tinggi, deskripsi SEO, hook 3 detik pertama, dan daftar scene storyboard dari hasil riset.</p>
+        <div class="step-out">→ 02_ir_storyboard.json</div>
+      </article>
+      <article class="step">
+        <div class="step-num">03</div>
+        <div class="step-src">blader/humanizer</div>
+        <h3>Naturalisasi Naskah</h3>
+        <p>Menghapus 26 pola tulisan khas AI — "Bukan hanya X tapi Y", pembuka basa-basi, penutup klise — agar terdengar seperti kreator manusia.</p>
+        <div class="step-out">→ 03_optimized_ir.json</div>
+      </article>
+      <article class="step">
+        <div class="step-num">04</div>
+        <div class="step-src">heygen-com/hyperframes</div>
+        <h3>Produksi Video</h3>
+        <p>Komposisi <code>index.html</code> dengan animasi GSAP/CSS (<code>data-composition-id</code>, <code>data-start</code>, <code>data-duration</code>), track audio TTS, render <code>output.mp4</code>.</p>
+        <div class="step-out">→ voiceover.mp3 · index.html · output.mp4</div>
+      </article>
+      <article class="step">
+        <div class="step-num">05</div>
+        <div class="step-src">gitroomhq/postiz-app</div>
+        <h3>Publikasi Otomatis</h3>
+        <p>Unggah &amp; jadwalkan video beserta judul dan deskripsi ke YouTube via Postiz Public API <code>/api/public/v1/posts</code>.</p>
+        <div class="step-out">→ manifest.json</div>
+      </article>
+    </div>
+  </section>
+
+  <section id="demo" class="section wrap">
+    <div class="section-head">
+      <div class="kicker">DEMO INTERAKTIF</div>
+      <h2>Simulasikan kompilasi</h2>
+      <p>Contoh tampilan dashboard web saat memantau progres kelima pass secara real-time.</p>
+    </div>
+    <div class="demo-grid">
+      <div class="panel">
+        <div class="panel-title">Kompilasi Baru</div>
+        <label for="topic">Topik video</label>
+        <input id="topic" type="text" value="Rahasia AI di Tahun 2026" autocomplete="off">
+        <div class="field-row">
+          <div>
+            <label for="format">Format</label>
+            <select id="format">
+              <option value="shorts">Shorts (9:16)</option>
+              <option value="long">Long (16:9)</option>
+            </select>
+          </div>
+          <div>
+            <label for="lang">Bahasa</label>
+            <select id="lang">
+              <option value="id">Indonesia</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" id="publish" checked> Publish ke Postiz setelah selesai</label>
+        <button id="run" class="btn btn-primary btn-block" onclick="runDemo()">🚀 Mulai Kompilasi</button>
+        <div id="log" class="log" aria-live="polite">Menunggu kompilasi...</div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">Progres 5 Pass</div>
+        <div id="passes" class="passes"></div>
+        <div class="progress"><div id="fill"></div></div>
+        <div class="panel-title" style="margin-top:18px">Pratinjau</div>
+        <div id="preview" class="preview">
+          <div class="preview-empty">Video akan muncul setelah kompilasi selesai.</div>
+        </div>
+        <div id="result" class="result hidden"></div>
+        <button id="pubbtn" class="btn btn-publish btn-block hidden" onclick="fakePublish()">📤 Publish to Postiz</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="install" class="section wrap">
+    <div class="section-head">
+      <div class="kicker">INSTALASI</div>
+      <h2>Tiga langkah untuk mulai</h2>
+    </div>
+    <div class="install-grid">
+      <div class="code-card">
+        <div class="code-head">1 · Setup otomatis</div>
+        <pre><code>chmod +x setup.sh
+./setup.sh</code></pre>
+        <p>Install agent skills global, buat venv, dan pasang dependensi Python.</p>
+      </div>
+      <div class="code-card">
+        <div class="code-head">2 · Konfigurasi .env</div>
+        <pre><code>cp .env.example .env
+# isi OPENAI_API_KEY &amp; POSTIZ_API_KEY</code></pre>
+        <p>Kompatibel OpenAI, OpenRouter, dan Ollama.</p>
+      </div>
+      <div class="code-card">
+        <div class="code-head">3 · Jalankan</div>
+        <pre><code>python ytc.py "Topik" --publish
+python server.py</code></pre>
+        <p>CLI untuk otomasi, dashboard di <code>localhost:8000</code> untuk monitoring.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="api" class="section wrap">
+    <div class="section-head">
+      <div class="kicker">WEB DASHBOARD</div>
+      <h2>Endpoint FastAPI</h2>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Method</th><th>Path</th><th>Fungsi</th></tr></thead>
+        <tbody>
+          <tr><td><span class="m get">GET</span></td><td><code>/</code></td><td>Dashboard HTML</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/compile</code></td><td>Mulai kompilasi (topic, format, lang, publish)</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/status/{job_id}</code></td><td>Status &amp; log kompilasi (polling)</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/builds</code></td><td>Daftar build yang tersedia</td></tr>
+          <tr><td><span class="m get">GET</span></td><td><code>/api/preview/{slug}</code></td><td>Stream output.mp4</td></tr>
+          <tr><td><span class="m post">POST</span></td><td><code>/api/publish/{slug}</code></td><td>Publish ke Postiz</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap footer-inner">
+    <span><strong>AutoTube Compiler (ytc)</strong> · Bagian dari proyek <code>db_erp_sap</code></span>
+    <a href="https://github.com/antonocik/autotube-compiler" target="_blank" rel="noopener">Source code ↗</a>
+  </div>
+</footer>
+
+<script src="assets/app.js"></script>
+</body>
+</html>
