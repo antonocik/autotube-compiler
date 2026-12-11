@@ -34,7 +34,7 @@ echo ""
 echo "[3/5] Installing Python dependencies..."
 pip install --upgrade pip 2>/dev/null
 pip install fastapi uvicorn edge-tts requests pydantic 2>/dev/null || echo "  > Some packages may already be installed"
-pip install python-dotenv 2>/dev/null
+pip install python-dotenv youtube-transcript-api yt-dlp httpx 2>/dev/null
 
 # 4. Create .env.example if not exists
 echo ""

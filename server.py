@@ -55,10 +55,10 @@ BUILD_ROOT.mkdir(parents=True, exist_ok=True)
 
 # ─── Helper Functions ────────────────────────────────────────────────────
 
-def new_job(topic: str, format_type: str, lang: str, publish: bool) -> str:
+def new_job(topic: str, format_type: str, lang: str, publish: bool, source_url: str = "") -> str:
     """Create a new job record and return its ID."""
     job_id = str(uuid.uuid4())
-    slug = ytc.slugify(topic)
+    slug = f"remix_{ytc.extract_video_id(source_url)[:12]}" if source_url else ytc.slugify(topic)
     JOBS[job_id] = {
         "id": job_id,
         "topic": topic,
@@ -66,6 +66,8 @@ def new_job(topic: str, format_type: str, lang: str, publish: bool) -> str:
         "format": format_type,
         "lang": lang,
         "publish": publish,
+        "mode": "remix" if source_url else "compile",
+        "source_url": source_url,
         "status": "queued",  # queued | running | done | error
         "current_pass": 0,
         "passes": [
@@ -213,6 +215,115 @@ def run_pipeline(job_id: str):
         sys.stdout = old_stdout
 
 
+def run_remix_pipeline(job_id: str):
+    """Remix a YouTube URL into fresh content, reporting progress to JOBS."""
+    job = JOBS.get(job_id)
+    if not job:
+        return
+
+    url = job["source_url"]
+    format_type = job["format"]
+    lang = job["lang"]
+    do_publish = job["publish"]
+
+    job["status"] = "running"
+    log_job(job_id, f"Starting REMIX: source='{url}', format={format_type}, lang={lang}")
+
+    class JobLogWriter:
+        def __init__(self, job_id):
+            self.job_id = job_id
+            self.buffer = ""
+
+        def write(self, s):
+            self.buffer += s
+            if "\n" in self.buffer:
+                lines = self.buffer.split("\n")
+                for line in lines[:-1]:
+                    line = line.strip()
+                    if line:
+                        log_job(self.job_id, line)
+                self.buffer = lines[-1]
+
+        def flush(self):
+            pass
+
+    old_stdout = sys.stdout
+    sys.stdout = JobLogWriter(job_id)
+
+    try:
+        set_pass_status(job_id, 1, "running")
+        log_job(job_id, "=== PASS 0: Extract YouTube Source ===")
+        source = ytc.extract_youtube_content(url)
+        log_job(job_id, f"  Method: {source['method']} | Transcript: {len(source['transcript'])} chars")
+        log_job(job_id, f"  Title: {source['title'][:90]}")
+
+        log_job(job_id, "=== PASS 1: Distil Insights ===")
+        insights = ytc.distill_insights(source)
+        log_job(job_id, f"  {len(insights)} insights distilled")
+        set_pass_status(job_id, 1, "done")
+
+        set_pass_status(job_id, 2, "running")
+        log_job(job_id, "=== PASS 2: Fresh Strategy & Copywriting ===")
+        ir = ytc.build_fresh_ir(source, insights, lang, job["slug"])
+        similarity = ytc.freshness_score(" ".join(insights), ir.naskah)
+        log_job(job_id, f"  Fresh title: {ir.title[:80]}")
+        log_job(job_id, f"  Overlap with source: {similarity:.1%} (target < 15%)")
+        set_pass_status(job_id, 2, "done")
+
+        set_pass_status(job_id, 3, "running")
+        log_job(job_id, "=== PASS 3: Humanizer ===")
+        humanized = ytc.pass3_humanizer(ir)
+        set_pass_status(job_id, 3, "done")
+
+        set_pass_status(job_id, 4, "running")
+        log_job(job_id, "=== PASS 4: Video Production ===")
+        build_dir = BUILD_ROOT / job["slug"]
+        build_dir.mkdir(parents=True, exist_ok=True)
+        voiceover_path = build_dir / "voiceover.mp3"
+        if not voiceover_path.exists():
+            asyncio.run(ytc.generate_voiceover(voiceover_path, humanized, lang))
+        ytc.pass4_hyperframes(humanized, format_type)
+        set_pass_status(job_id, 4, "done")
+
+        set_pass_status(job_id, 5, "running")
+        log_job(job_id, "=== PASS 5: Publication ===")
+        mp4_path = build_dir / "output.mp4"
+        if do_publish:
+            publication = ytc.pass5_publication(humanized, mp4_path, format_type, publish=True)
+        else:
+            log_job(job_id, "Publication skipped")
+            publication = {"status": "skipped", "published": False}
+        set_pass_status(job_id, 5, "done")
+
+        job["status"] = "done"
+        job["finished_at"] = datetime.now(timezone.utc).isoformat()
+        job["result"] = {
+            "title": humanized.title,
+            "description": humanized.description[:200] + "..." if len(humanized.description) > 200 else humanized.description,
+            "scene_count": len(humanized.scenes),
+            "publication_status": publication.get("status", "unknown"),
+            "published": publication.get("published", False),
+            "mode": "remix",
+            "source_url": url,
+            "freshness": round(1 - similarity, 4),
+            "artifacts": [
+                "00_source.json", "01_research.json", "02_ir_storyboard.json",
+                "03_optimized_ir.json", "voiceover.mp3", "index.html",
+                "output.mp4", "manifest.json",
+            ],
+        }
+        log_job(job_id, f"=== REMIX COMPLETE · freshness {1 - similarity:.1%} ===")
+    except Exception as e:
+        job["status"] = "error"
+        job["error"] = str(e)
+        job["finished_at"] = datetime.now(timezone.utc).isoformat()
+        log_job(job_id, f"!!! ERROR: {e}")
+        import traceback
+        log_job(job_id, traceback.format_exc()[-500:])
+    finally:
+        sys.stdout = old_stdout
+
+
 # ─── HTML Dashboard ──────────────────────────────────────────────────────
 
 DASHBOARD_HTML = r"""<!DOCTYPE html>
@@ -325,8 +436,16 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 </header>
 
 <div class="card">
-  <h2>Compilasi Baru</h2>
+  <h2>Kompilasi Baru</h2>
+  <div class="field" style="margin-bottom:12px;">
+    <label>Mode</label>
+    <select id="mode" onchange="toggleMode()">
+      <option value="compile">Topik Baru</option>
+      <option value="remix">♻️ Remix Video YouTube → Konten Fresh</option>
+    </select>
+  </div>
   <input type="text" id="topic" placeholder="Masukkan topik video, mis. 'Rahasia AI di Tahun 2026'">
+  <input type="text" id="source_url" class="hidden" placeholder="https://www.youtube.com/watch?v=...">
   <div class="row">
     <div class="field">
       <label>Format</label>
@@ -350,7 +469,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
   <div class="actions">
-    <button class="btn-primary" id="btn-compile" onclick="startCompile()">🚀 Mulai Kompilasi</button>
+    <button class="btn-primary" id="btn-compile" onclick="startJob()">🚀 Mulai Kompilasi</button>
     <button class="btn-small" onclick="loadBuilds()">🔄 Muat Daftar Build</button>
   </div>
 </div>
@@ -400,12 +519,40 @@ function renderPasses(passes) {
   document.getElementById('progress-fill').style.width = (done / passes.length * 100) + '%';
 }
 
+function toggleMode() {
+  const mode = document.getElementById('mode').value;
+  document.getElementById('topic').classList.toggle('hidden', mode === 'remix');
+  document.getElementById('source_url').classList.toggle('hidden', mode !== 'remix');
+}
+
+function startJob() {
+  const mode = document.getElementById('mode').value;
+  if (mode === 'remix') {
+    startRemix();
+  } else {
+    startCompile();
+  }
+}
+
+function startRemix() {
+  const url = document.getElementById('source_url').value.trim();
+  if (!url) { alert('Masukkan URL video YouTube!'); return; }
+  const format = document.getElementById('format').value;
+  const lang = document.getElementById('lang').value;
+  const publish = document.getElementById('publish').checked;
+  submitJob({source_url: url, format, lang, publish}, '/api/remix', url);
+}
+
 function startCompile() {
   const topic = document.getElementById('topic').value.trim();
   if (!topic) { alert('Masukkan topik video terlebih dahulu!'); return; }
   const format = document.getElementById('format').value;
   const lang = document.getElementById('lang').value;
   const publish = document.getElementById('publish').checked;
+  submitJob({topic, format, lang, publish}, '/api/compile', topic);
+}
+
+function submitJob(body, endpoint, label) {
   
   document.getElementById('btn-compile').disabled = true;
   document.getElementById('btn-compile').innerHTML = '<span class="spinner"></span> Memproses...';
@@ -414,10 +561,10 @@ function startCompile() {
   document.getElementById('publish-actions').style.display = 'none';
   document.getElementById('result-area').innerHTML = '<div class="empty">Memproses...</div>';
   
-  fetch('/api/compile', {
+  fetch(endpoint, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({topic, format, lang, publish})
+    body: JSON.stringify(body)
   })
   .then(r => r.json())
   .then(data => {
@@ -572,6 +719,38 @@ async def api_compile(request: Request, background_tasks: BackgroundTasks):
         "job_id": job_id,
         "slug": job["slug"],
         "status": job["status"],
+        "passes": job["passes"],
+    })
+
+
+@app.post("/api/remix")
+async def api_remix(request: Request, background_tasks: BackgroundTasks):
+    """Start a remix job: extract a YouTube video and rebuild it as fresh content."""
+    body = await request.json()
+    source_url = body.get("source_url", "").strip()
+    format_type = body.get("format", "shorts")
+    lang = body.get("lang", "id")
+    publish = body.get("publish", False)
+
+    if not source_url:
+        raise HTTPException(status_code=400, detail="source_url is required")
+    if format_type not in ("shorts", "long"):
+        raise HTTPException(status_code=400, detail="Invalid format")
+    if lang not in ("id", "en"):
+        raise HTTPException(status_code=400, detail="Invalid language")
+
+    topic = f"Remix: {ytc.extract_video_id(source_url)}"
+    job_id = new_job(topic, format_type, lang, publish, source_url=source_url)
+    job = JOBS[job_id]
+
+    thread = threading.Thread(target=run_remix_pipeline, args=(job_id,), daemon=True)
+    thread.start()
+
+    return JSONResponse({
+        "job_id": job_id,
+        "slug": job["slug"],
+        "status": job["status"],
+        "mode": "remix",
         "passes": job["passes"],
     })
 

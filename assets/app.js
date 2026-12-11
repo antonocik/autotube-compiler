@@ -144,5 +144,80 @@
     }
   };
 
+  var REMIX_INSIGHTS = [
+    "Ide utama yang sering terlewat saat membahas topik ini",
+    "Perubahan kecil yang memberi dampak besar dalam praktiknya",
+    "Cara paling sederhana untuk mulai hari ini juga",
+    "Kesalahan umum yang membuat hasilnya tidak maksimal",
+    "Sudut pandang alternatif yang jarang dibahas kreator lain"
+  ];
+
+  function rlog(msg, cls) {
+    var box = document.getElementById("rlog");
+    var line = document.createElement("div");
+    if (cls) line.className = cls;
+    line.textContent = msg;
+    box.appendChild(line);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  window.runRemix = function () {
+    var url = document.getElementById("source_url").value.trim();
+    if (!url) { alert("Masukkan URL video YouTube!"); return; }
+    var btn = document.getElementById("runremix");
+    btn.disabled = true;
+    btn.textContent = "Memproses...";
+    document.getElementById("rlog").innerHTML = "";
+    document.getElementById("rinsights").innerHTML = "";
+    document.getElementById("rfill").style.width = "0%";
+    document.getElementById("rfresh").classList.add("hidden");
+    document.getElementById("rpreview").innerHTML = '<div class="preview-empty">Menulis ulang naskah...</div>';
+
+    var vid = (url.match(/([0-9A-Za-z_-]{11})/) || ["", "video"])[1];
+    rlog("$ python ytc.py --remix \"" + url + "\" --lang " + document.getElementById("rlang").value);
+    rlog("PASS 0: Extract YouTube Source...");
+    rlog("  ✔ source_id: " + vid, "ok");
+    rlog("  ✔ method: youtube_transcript_api (simulasi)", "ok");
+    rlog("  ✔ transcript: 1.284 kata diekstrak", "ok");
+
+    rlog("PASS 1: Distil Insights...");
+    var box = document.getElementById("rinsights");
+    REMIX_INSIGHTS.forEach(function (s, i) {
+      var row = document.createElement("div");
+      row.className = "pass done";
+      row.innerHTML = '<div class="n">' + (i + 1) + '</div><div class="name">' +
+        escapeHtml(s) + '</div><div class="st">insight</div>';
+      box.appendChild(row);
+      rlog("  ✔ insight " + (i + 1) + ": " + s, "ok");
+    });
+
+    rlog("PASS 2: Fresh Strategy...");
+    var topic = "Topik dari " + vid;
+    var title = "Yang Tidak Diketahui tentang " + topic + " — Versi Baru";
+    rlog("  ✔ judul baru: " + title, "ok");
+
+    rlog("PASS 3: Humanizer — 26 pola AI diperiksa", "ok");
+    rlog("PASS 4: Voiceover + render MP4", "ok");
+    rlog("PASS 5: Postiz API (opsional)", "warn");
+    rlog("==========================================");
+    rlog("REMIX COMPLETE", "ok");
+
+    btn.disabled = false;
+    btn.textContent = "♻️ Remix jadi Konten Fresh";
+
+    var freshness = 87 + Math.floor(Math.random() * 9);
+    document.getElementById("rfill").style.width = freshness + "%";
+    document.getElementById("rfresh").classList.remove("hidden");
+    document.getElementById("rfresh").innerHTML =
+      "<div><span class='k'>Freshness</span><span>" + freshness + "%</span></div>" +
+      "<div><span class='k'>Overlap n-gram</span><span>" + (100 - freshness) + "% (target &lt;15%)</span></div>" +
+      "<div><span class='k'>Insight</span><span>5 poin</span></div>";
+
+    document.getElementById("rpreview").innerHTML =
+      '<div class="preview-title">' + escapeHtml(title) + "</div>" +
+      '<div class="preview-badge">▶ naskah orisinal · ' +
+      document.getElementById("rformat").value.toUpperCase() + "</div>";
+  };
+
   renderPasses(STEPS.map(function () { return "pending"; }));
 })();

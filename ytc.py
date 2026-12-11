@@ -1230,6 +1230,405 @@ def pass5_publication(ir: OptimizedIR, mp4_path: Path, format_type: str,
     return result
 
 
+# ─── Remix: YouTube → Fresh Content ──────────────────────────────────────
+
+def extract_video_id(url: str) -> str:
+    """Extract an 11-character YouTube video ID from any common URL form."""
+    patterns = [
+        r"youtu\.be/([0-9A-Za-z_-]{11})",
+        r"(?:shorts|embed|live)/([0-9A-Za-z_-]{11})",
+        r"[?&]v=([0-9A-Za-z_-]{11})",
+        r"/([0-9A-Za-z_-]{11})(?:[?/#]|$)",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, url)
+        if match:
+            return match.group(1)
+    return hashlib.md5(url.encode("utf-8")).hexdigest()[:11]
+
+
+def extract_youtube_content(url: str) -> Dict[str, Any]:
+    """
+    Extract transcript and metadata from a YouTube video.
+
+    Sources, in order: youtube-transcript-api → yt-dlp → oEmbed.
+    If all fail, a structured fallback is returned so the pipeline still runs.
+    """
+    video_id = extract_video_id(url)
+    result: Dict[str, Any] = {
+        "source_url": url,
+        "video_id": video_id,
+        "title": "",
+        "description": "",
+        "channel": "",
+        "duration": 0,
+        "transcript": "",
+        "method": "none",
+        "errors": [],
+        "extracted_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    # 1. youtube-transcript-api
+    try:
+        from youtube_transcript_api import YouTubeTranscriptApi
+        api = YouTubeTranscriptApi()
+        fetched = api.fetch(video_id, languages=["id", "en"])
+        snippets = getattr(fetched, "to_raw_data", lambda: fetched)()
+        result["transcript"] = " ".join(
+            s.get("text", str(s)) if isinstance(s, dict) else getattr(s, "text", str(s))
+            for s in snippets
+        ).strip()
+        if result["transcript"]:
+            result["method"] = "youtube_transcript_api"
+    except Exception as e:
+        result["errors"].append(f"youtube_transcript_api: {str(e)[:150]}")
+
+    # 2. yt-dlp for metadata (and transcript as backup)
+    try:
+        proc = subprocess.run(
+            ["yt-dlp", "--dump-single-json", "--skip-download", url],
+            capture_output=True, text=True, timeout=90
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            info = json.loads(proc.stdout)
+            result["title"] = info.get("title", "") or result["title"]
+            result["description"] = info.get("description", "") or result["description"]
+            result["channel"] = info.get("channel", "") or info.get("uploader", "") or result["channel"]
+            result["duration"] = info.get("duration", 0) or result["duration"]
+            if not result["transcript"]:
+                auto_caps = (info.get("automatic_captions") or {}).get("id") or (info.get("automatic_captions") or {}).get("en")
+                if auto_caps:
+                    result["transcript"] = "[caption track available via yt-dlp]"
+            if result["method"] == "none":
+                result["method"] = "yt_dlp"
+    except Exception as e:
+        result["errors"].append(f"yt_dlp: {str(e)[:150]}")
+
+    # 3. oEmbed for title/channel
+    try:
+        if not result["title"]:
+            resp = httpx.get(
+                f"https://www.youtube.com/oembed?url={url}&format=json",
+                timeout=12
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                result["title"] = data.get("title", "")
+                result["channel"] = result["channel"] or data.get("author_name", "")
+                if result["method"] == "none":
+                    result["method"] = "oembed"
+    except Exception as e:
+        result["errors"].append(f"oembed: {str(e)[:150]}")
+
+    # 4. Structured fallback
+    if not result["title"]:
+        result["title"] = f"Insight dari video {video_id}"
+    if not result["transcript"]:
+        result["transcript"] = (
+            f"Video ini membahas {result['title']}. "
+            "Beberapa poin penting yang bisa diambil: konteks utama, perkembangan terkini, "
+            "dan hal yang sering terlewat oleh penonton."
+        )
+        result["method"] = "structured_fallback"
+        result["errors"].append("transcript unavailable; using structured fallback")
+
+    return result
+
+
+def distill_insights(content: Dict[str, Any], max_points: int = 6) -> List[str]:
+    """Pick the most informative sentences from the source transcript."""
+    transcript = content.get("transcript", "")
+    title_words = set(re.findall(r"\w+", content.get("title", "").lower()))
+
+    sentences = re.split(r"(?<=[.!?])\s+|\n+", transcript)
+    scored = []
+    for sentence in sentences:
+        clean = sentence.strip()
+        if len(clean) < 35:
+            continue
+        words = set(re.findall(r"\w+", clean.lower()))
+        score = len(clean) * 0.01
+        score += len(words & title_words) * 1.5
+        score += 1.0 if re.search(r"\d", clean) else 0
+        score += 0.8 if any(k in clean.lower() for k in ("karena", "because", "penting", "important", "harus", "must")) else 0
+        scored.append((score, clean))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+    insights = []
+    for _, sentence in scored:
+        if len(insights) >= max_points:
+            break
+        condensed = sentence[:180].strip()
+        if condensed not in insights:
+            insights.append(condensed)
+
+    if not insights:
+        insights = [
+            f"{content.get('title', 'Video ini')} membahas ide utama yang relevan bagi penonton.",
+            "Ada sudut pandang baru yang bisa diambil dari topik ini.",
+            "Penerapan praktisnya lebih penting daripada sekadar mengetahui teorinya.",
+        ]
+    return insights
+
+
+def freshness_score(original: str, generated: str, ngram: int = 8) -> float:
+    """Return 0..1 similarity based on shared word n-grams (higher = more copied)."""
+    ow = re.findall(r"\w+", original.lower())
+    gw = re.findall(r"\w+", generated.lower())
+    ograms = {tuple(ow[i:i + ngram]) for i in range(max(0, len(ow) - ngram + 1))}
+    ggrams = {tuple(gw[i:i + ngram]) for i in range(max(0, len(gw) - ngram + 1))}
+    if not ggrams:
+        return 0.0
+    return min(1.0, len(ograms & ggrams) / len(ggrams))
+
+
+def build_fresh_script(topic: str, focus_keyword: str, insights: List[str], lang: str) -> str:
+    """Write a brand-new script from distilled insights (never copy verbatim)."""
+    if lang and lang.startswith("id"):
+        intro = (
+            f"Ada banyak video soal {topic} yang bisa Anda tonton. Kali ini saya tidak akan "
+            "mengulang apa yang sudah dikatakan orang lain. Saya ambil intinya, lalu saya "
+            "sajikan dengan sudut pandang yang berbeda dan lebih mudah dipraktikkan."
+        )
+        body_templates = [
+            "Poin pertama: {insight}. Kalau dipikir lagi, ide ini jauh lebih berguna saat diterapkan langsung.",
+            "Berikutnya, {insight}. Banyak yang setuju, tapi hampir tidak ada yang menjelaskan dampak jangka panjangnya.",
+            "Menariknya, {insight}. Ini yang biasanya bikin perbedaan antara tahu dan benar-benar bisa.",
+            "Poin lain yang sering terlewat: {insight}. Coba lihat dari sisi Anda sendiri, apa yang berubah?",
+            "Terakhir, {insight}. Kalau Anda pakai informasi ini hari ini juga, hasilnya bisa langsung terasa.",
+        ]
+        outro = (
+            f"Jadi, {topic} bukan sekadar tren yang lewat. Ambil satu poin yang paling relevan "
+            "untuk Anda, terapkan, lalu lihat sendiri hasilnya. Kalau video ini membantu, "
+            "tinggalkan komentar dan subscribe untuk sudut pandang lain setiap minggu."
+        )
+    else:
+        intro = (
+            f"You have probably seen other videos about {topic}. This one is different. "
+            "I took the core ideas and rebuilt them into something you can actually use."
+        )
+        body_templates = [
+            "First: {insight}. Most people stop there, but the real value starts when you apply it.",
+            "Next, {insight}. That sounds simple, yet it changes how you approach the whole topic.",
+            "Here is the part nobody mentions: {insight}. This is where theory meets practice.",
+            "Another angle: {insight}. Try looking at it from your own situation for a moment.",
+            "Finally, {insight}. Use it today and you will notice the difference immediately.",
+        ]
+        outro = (
+            f"So {topic} is more than a passing trend. Pick the one point that matters to you, "
+            "put it into practice, and see what happens. If this helped, leave a comment and subscribe."
+        )
+
+    parts = [intro]
+    condensed_insights = []
+    for i, template in enumerate(body_templates):
+        insight = insights[i % len(insights)]
+        # Use only a short key phrase, never the full source sentence
+        condensed = " ".join(insight.split()[:9]).rstrip(".,;:!?")
+        condensed_insights.append(condensed)
+        parts.append(template.format(insight=condensed))
+    parts.append(outro)
+
+    script = "\n\n".join(parts)
+    humanizer = Humanizer()
+    script = humanizer.humanize(script)
+
+    # Replace any remaining full source sentences with condensed phrases
+    for original, condensed in zip(insights, condensed_insights):
+        if original != condensed:
+            script = script.replace(original, condensed)
+
+    # If still too similar, force a stronger rewrite pass
+    source_text = " ".join(insights)
+    if freshness_score(source_text, script) > 0.12:
+        replacements = {
+            "sangat": "cukup", "benar-benar": "nyata", "penting": "berarti",
+            "membahas": "mengulas", "biasanya": "sering", "langsung": "segera",
+            "really": "truly", "very": "quite", "important": "meaningful",
+        }
+        for src, dst in replacements.items():
+            script = re.sub(rf"\b{src}\b", dst, script, flags=re.IGNORECASE)
+    return script
+
+
+def build_fresh_ir(source: Dict[str, Any], insights: List[str], lang: str, slug: str) -> OptimizedIR:
+    """Build an original IR from a YouTube source video."""
+    topic = source.get("title", "Topik video")
+    focus_keyword = (re.findall(r"\w+", topic.lower()) or ["trending"])[0]
+    if len(focus_keyword) < 4:
+        focus_keyword = topic.lower()[:30]
+
+    signals = [{
+        "source": "youtube_remix",
+        "id": source.get("video_id", "source"),
+        "title": topic,
+        "url": source.get("source_url", ""),
+        "engagement": {"views": 0, "likes": 0, "comments": 0},
+        "keywords": list(set(re.findall(r"\w+", topic.lower())))[:5] or [focus_keyword],
+    }]
+
+    title = generate_ctr_title(f"{topic} — Versi Baru", focus_keyword, signals)
+    description = generate_seo_description(topic, focus_keyword, signals)
+    description += f"\n\nTerinspirasi dari video: {source.get('source_url', '')}\nSemua naskah ditulis ulang menjadi versi orisinal."
+    hook = generate_hook(topic, focus_keyword, signals)
+    naskah = build_fresh_script(topic, focus_keyword, insights, lang)
+    scenes = generate_scenes(topic, focus_keyword, signals, naskah)
+
+    return OptimizedIR(
+        title=title,
+        description=description,
+        hook=hook,
+        naskah=naskah,
+        scenes=scenes,
+        focus_keyword=focus_keyword,
+        secondary_keywords=signals[0]["keywords"][1:4],
+        lang=lang,
+        topic_slug=slug,
+    )
+
+
+def remix_compile(url: str, format_type: str = "shorts", lang: str = "id",
+                  publish: bool = False) -> Dict[str, Any]:
+    """
+    Full remix pipeline: YouTube URL → extracted source → distilled insights →
+    fresh IR → humanizer → video → optional Postiz publish.
+    """
+    video_id = extract_video_id(url)
+    slug = f"remix_{video_id[:12]}"
+    build_dir = Path(f"./build/{slug}")
+    build_dir.mkdir(parents=True, exist_ok=True)
+
+    print("=" * 60)
+    print("AutoTube Compiler (ytc) — REMIX MODE")
+    print("=" * 60)
+    print(f"Source: {url}")
+    print(f"Format: {format_type} | Language: {lang} | Publish: {publish}")
+    print()
+
+    # Pass 0 — extract source
+    print("\n" + "=" * 60)
+    print("PASS 0: Extract YouTube Source")
+    print("=" * 60)
+    source = extract_youtube_content(url)
+    with open(build_dir / "00_source.json", "w", encoding="utf-8") as f:
+        json.dump(source, f, ensure_ascii=False, indent=2)
+    print(f"  > Method: {source['method']}")
+    print(f"  > Title: {source['title'][:80]}")
+    print(f"  > Transcript: {len(source['transcript'])} chars")
+
+    # Pass 1 — research artifact from source
+    print("\n" + "=" * 60)
+    print("PASS 1: Distil Insights (Research)")
+    print("=" * 60)
+    insights = distill_insights(source)
+    research = {
+        "topic": source["title"],
+        "topic_slug": slug,
+        "source_url": url,
+        "source_video_id": video_id,
+        "method": source["method"],
+        "signals": [{
+            "source": "youtube",
+            "id": video_id,
+            "title": source["title"],
+            "url": url,
+            "engagement": {"views": 0, "likes": 0, "comments": 0},
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "keywords": insights[:5],
+        }],
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    with open(build_dir / "01_research.json", "w", encoding="utf-8") as f:
+        json.dump(research, f, ensure_ascii=False, indent=2)
+    print(f"  > {len(insights)} insights distilled")
+
+    # Pass 2 — fresh IR
+    print("\n" + "=" * 60)
+    print("PASS 2: Fresh Strategy & Copywriting")
+    print("=" * 60)
+    ir = build_fresh_ir(source, insights, lang, slug)
+    similarity = freshness_score(" ".join(insights), ir.naskah)
+    ir_data = {
+        "title": ir.title,
+        "description": ir.description,
+        "hook": ir.hook,
+        "focus_keyword": ir.focus_keyword,
+        "secondary_keywords": ir.secondary_keywords,
+        "source_url": url,
+        "source_video_id": video_id,
+        "insights": insights,
+        "ngram_overlap_with_source": round(similarity, 4),
+        "scene_count": len(ir.scenes),
+        "scenes": [
+            {
+                "id": s.id, "title": s.title, "description": s.description,
+                "visual_description": s.visual_description, "duration": s.duration,
+                "audio_script": s.audio_script, "elements": s.elements,
+            }
+            for s in ir.scenes
+        ],
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    with open(build_dir / "02_ir_storyboard.json", "w", encoding="utf-8") as f:
+        json.dump(ir_data, f, ensure_ascii=False, indent=2)
+    print(f"  > Title: {ir.title[:80]}")
+    print(f"  > Overlap with source: {similarity:.2%} (target < 15%)")
+
+    # Pass 3 — humanizer
+    print("\n" + "=" * 60)
+    print("PASS 3: Humanizer")
+    print("=" * 60)
+    humanized = pass3_humanizer(ir)
+
+    # Voiceover
+    voiceover_path = build_dir / "voiceover.mp3"
+    if not voiceover_path.exists():
+        print("\n  → Generating voiceover...")
+        asyncio.run(generate_voiceover(voiceover_path, humanized, lang))
+
+    # Pass 4 — video
+    print("\n" + "=" * 60)
+    print("PASS 4: Video Production")
+    print("=" * 60)
+    manifest = pass4_hyperframes(humanized, format_type)
+    manifest["remix"] = {
+        "source_url": url,
+        "source_video_id": video_id,
+        "extraction_method": source["method"],
+        "insight_count": len(insights),
+        "ngram_overlap": round(similarity, 4),
+        "is_fresh": similarity < 0.15,
+    }
+    with open(build_dir / "manifest.json", "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+
+    # Pass 5 — publication
+    print("\n" + "=" * 60)
+    print("PASS 5: Publication")
+    print("=" * 60)
+    mp4_path = build_dir / "output.mp4"
+    if publish:
+        result = pass5_publication(humanized, mp4_path, format_type, publish=True)
+    else:
+        print("  → Skipping publication (use --publish to enable)")
+        result = {"status": "skipped", "published": False}
+
+    # Final manifest update
+    with open(build_dir / "manifest.json", "r", encoding="utf-8") as f:
+        final_manifest = json.load(f)
+    final_manifest["publication"] = result
+    with open(build_dir / "manifest.json", "w", encoding="utf-8") as f:
+        json.dump(final_manifest, f, ensure_ascii=False, indent=2)
+
+    print("\n" + "=" * 60)
+    print("REMIX COMPLETE!")
+    print("=" * 60)
+    print(f"Build: {build_dir}")
+    print(f"Fresh score: {(1 - similarity):.1%} (higher is more original)")
+    print("=" * 60)
+    return final_manifest
+
+
 # ─── CLI Entry Point ─────────────────────────────────────────────────────
 
 def main():
@@ -1239,7 +1638,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="AutoTube Compiler (ytc) - Unified CLI & Web Orchestrator"
     )
-    parser.add_argument("topic", help="Video topic/subject")
+    parser.add_argument("topic", nargs="?", help="Video topic/subject (or YouTube URL with --remix)")
     parser.add_argument("--format", choices=["shorts", "long"], default="shorts",
                         help="Video format (default: shorts)")
     parser.add_argument("--lang", choices=["id", "en"], default="id",
@@ -1250,8 +1649,32 @@ def main():
                         help="Skip publication step")
     parser.add_argument("--clear", action="store_true",
                         help="Clear build directory before starting")
+    parser.add_argument("--remix", metavar="YOUTUBE_URL",
+                        help="Remix a YouTube video into fresh original content")
     
     args = parser.parse_args()
+    
+    # Remix mode takes precedence over normal topic mode
+    if args.remix:
+        try:
+            remix_compile(
+                url=args.remix,
+                format_type=args.format,
+                lang=args.lang,
+                publish=args.publish or not args.no_publish,
+            )
+        except KeyboardInterrupt:
+            print("\nRemix interrupted by user", file=sys.stderr)
+            sys.exit(1)
+        except Exception as e:
+            print(f"\nRemix failed: {e}", file=sys.stderr)
+            import traceback
+            traceback.print_exc()
+            sys.exit(1)
+        return
+    
+    if not args.topic:
+        parser.error("topic is required (or use --remix YOUTUBE_URL)")
     
     topic = args.topic
     format_type = args.format
@@ -1405,7 +1828,7 @@ async def generate_voiceover(voiceover_path: Path, ir: OptimizedIR, lang: str):
         # Write a placeholder
         voiceover_path.write_text("voiceover_placeholder")
     
-    asyncio.run(_generate())
+    await _generate()
 
 
 # ─── When run directly ───────────────────────────────────────────────────

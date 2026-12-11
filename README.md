@@ -104,6 +104,35 @@ build/<slug-topik>/
 └── manifest.json           # Ringkasan + status Postiz API
 ```
 
+## Remix: YouTube → Konten Fresh
+
+Mode remix mengubah video YouTube yang sudah ada menjadi konten **orisinal** — bukan menyalin, melainkan mengekstrak ide pokok lalu menulis ulang sudut pandang, hook, storyboard, dan voiceover yang benar-benar baru.
+
+```bash
+# Remix tanpa publish
+python ytc.py --remix "https://www.youtube.com/watch?v=VIDEO_ID" --format shorts --lang id
+
+# Remix + langsung jadwalkan ke YouTube via Postiz
+python ytc.py --remix "https://youtu.be/VIDEO_ID" --lang id --publish
+```
+
+Alur kerja remix:
+
+| Pass | Proses |
+|------|--------|
+| 0 | Ekstrak transkrip & metadata (`youtube-transcript-api` → `yt-dlp` → oEmbed → fallback) → `00_source.json` |
+| 1 | Distil 6 insight paling informatif dari transkrip → `01_research.json` |
+| 2 | Tulis judul CTR, hook, deskripsi, dan naskah baru dari insight → `02_ir_storyboard.json` |
+| 3 | Humanizer: hapus 26 pola tulisan AI → `03_optimized_ir.json` |
+| 4 | Voiceover + komposisi HyperFrames + `output.mp4` |
+| 5 | Publish opsional via Postiz → `manifest.json` |
+
+`manifest.json` mencatat `remix.ngram_overlap` (kemiripan 8-word n-gram dengan sumber). Target `< 15%` — makin rendah, makin fresh. Jika kemiripan terlalu tinggi, pipeline otomatis melakukan rewrite tambahan.
+
+Dependensi tambahan: `youtube-transcript-api` dan `yt-dlp` (terpasang otomatis oleh `setup.sh` / `setup.ps1`). Jika keduanya gagal (mis. tanpa internet), pipeline tetap berjalan dengan transkrip fallback terstruktur.
+
+Di dashboard web, pilih **Mode: Remix Video YouTube → Konten Fresh**, lalu masukkan URL video. Endpoint API: `POST /api/remix` dengan body `{source_url, format, lang, publish}`.
+
 ## Web Dashboard
 
 ```bash

@@ -20,6 +20,7 @@
     <nav>
       <a href="#pipeline">Pipeline</a>
       <a href="#demo">Demo</a>
+      <a href="#remix">Remix</a>
       <a href="#install">Instalasi</a>
       <a href="#api">API</a>
       <a class="nav-cta" href="https://github.com/antonocik/autotube-compiler" target="_blank" rel="noopener">GitHub ↗</a>
@@ -151,6 +152,45 @@
         </div>
         <div id="result" class="result hidden"></div>
         <button id="pubbtn" class="btn btn-publish btn-block hidden" onclick="fakePublish()">📤 Publish to Postiz</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="remix" class="section wrap">
+    <div class="section-head">
+      <div class="kicker">REMIX MODE</div>
+      <h2>YouTube → konten yang benar-benar fresh</h2>
+      <p>Tempel URL video. Sistem mengekstrak ide pokoknya, lalu menulis ulang hook, naskah, dan storyboard baru — bukan menyalin.</p>
+    </div>
+    <div class="demo-grid">
+      <div class="panel">
+        <div class="panel-title">Remix Video</div>
+        <label for="source_url">URL YouTube</label>
+        <input id="source_url" type="text" value="https://www.youtube.com/watch?v=dQw4w9WgXcQ" autocomplete="off">
+        <div class="field-row">
+          <div>
+            <label for="rformat">Format</label>
+            <select id="rformat"><option value="shorts">Shorts (9:16)</option><option value="long">Long (16:9)</option></select>
+          </div>
+          <div>
+            <label for="rlang">Bahasa</label>
+            <select id="rlang"><option value="id">Indonesia</option><option value="en">English</option></select>
+          </div>
+        </div>
+        <button class="btn btn-primary btn-block" id="runremix" onclick="runRemix()">♻️ Remix jadi Konten Fresh</button>
+        <div id="rlog" class="log" aria-live="polite">Menunggu URL video...</div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Hasil Ekstraksi &amp; Freshness</div>
+        <div id="rsource" class="result">Belum ada sumber.</div>
+        <div class="panel-title" style="margin-top:18px">Insight Terdistilasi</div>
+        <div id="rinsights" class="passes"></div>
+        <div class="panel-title" style="margin-top:18px">Skor Freshness</div>
+        <div class="progress"><div id="rfill"></div></div>
+        <div id="rfresh" class="result hidden"></div>
+        <div id="rpreview" class="preview" style="margin-top:14px">
+          <div class="preview-empty">Pratinjau naskah fresh muncul di sini.</div>
+        </div>
       </div>
     </div>
   </section>

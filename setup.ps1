@@ -30,7 +30,7 @@ Write-Host "[3/5] Installing Python dependencies..." -ForegroundColor White
 $env:PIP_UPDATE_UPGRADE = "1"
 pip install --upgrade pip 2>$null | Out-Null
 pip install fastapi uvicorn edge-tts requests pydantic 2>$null | Out-Null || Write-Host "  > Some packages may already be installed"
-pip install python-dotenv 2>$null | Out-Null
+pip install python-dotenv youtube-transcript-api yt-dlp httpx 2>$null | Out-Null
 
 # 4. Create .env.example if not exists
 Write-Host "[4/5] Creating .env.example..." -ForegroundColor White
